@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Chat with Rooms & Usernames</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      max-width: 700px;
+      margin: 20px auto;
+      background: #f0f2f5;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      height: 90vh;
+    }
+    #login, #chat {
+      border: 1px solid #ccc;
+      background: white;
+      padding: 20px;
+      border-radius: 8px;
+      box-shadow: 0 0 10px #ccc;
+    }
+    #login {
+      max-width: 400px;
+      margin: auto;
+    }
+    #chat {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+    }
+    label {
+      display: block;
+      margin-top: 10px;
+      font-weight: bold;
+    }
+    input, select, button {
+      width: 100%;
+      padding: 8px;
+      margin-top: 5px;
+      font-size: 16px;
+      border-radius: 4px;
+      border: 1px solid #ccc;
+    }
+    #messages {
+      flex: 1;
+      overflow-y: auto;
+      border: 1px solid #ccc;
+      padding: 10px;
+      margin-top: 20px;
+      background: #fff;
+      border-radius: 4px;
+    }
+    .message {
+      margin-bottom: 15px;
+    }
+    .message .username {
+      font-weight: bold;
+      margin-right: 10px;
+    }
+    .message .time {
+      font-size: 0.8em;
+      color: #666;
+    }
+    .message .text {
+      margin-top: 5px;
+      word-wrap: break-word;
+    }
+    #message-form {
+      display: flex;
+      margin-top: 10px;
+    }
+    #message-input {
+      flex: 1;
+      padding: 10px;
+      font-size: 16px;
+      border-radius: 4px 0 0 4px;
+      border: 1px solid #ccc;
+      border-right: none;
+    }
+    #send-btn {
+      padding: 10px 20px;
+      font-size: 16px;
+      border-radius: 0 4px 4px 0;
+      border: 1px solid #ccc;
+      background: #4a76a8;
+      color: white;
+      cursor: pointer;
+    }
+    #send-btn:disabled {
+      background: #999;
+      cursor: not-allowed;
+    }
+    #users-list {
+      margin-top: 10px;
+      font-size: 0.9em;
+      color: #333;
+    }
+    #notification {
+      color: red;
+      font-weight: bold;
+      margin-top: 5px;
+      display: none;
+    }
+  </style>
+</head>
+<body>
+
+  <div id="login">
+    <h2>Join Chat Room</h2>
+    <label for="username">Username:</label>
+    <input id="username" placeholder="Enter your username" autocomplete="off" />
+
+    <label for="room-select">Select a room:</label>
+    <select id="room-select">
+      <option value="" disabled selected>-- Select a room --</option>
+    </select>
+
+    <label for="new-room">Or create a new room:</label>
+    <input id="new-room" placeholder="New room name" autocomplete="off" />
+
+    <button id="join-btn">Join</button>
+    <p id="login-error" style="color:red;"></p>
+  </div>
+
+  <div id="chat" style="display:none;">
+    <h2>Room: <span id="room-name"></span></h2>
+    <div id="users-list"></div>
+    <div id="messages"></div>
+    <form id="message-form">
+      <input id="message-input" autocomplete="off" placeholder="Type a message..." />
+      <button id="send-btn" type="submit" disabled>Send</button>
+    </form>
+    <div id="notification">New message!</div>
+  </div>
+
+  <script src="https://cdn.socket.io/4.8.1/socket.io.min.js"></script>
+  <script>
+    const socket = io('http://localhost:5000');
+
+    const loginDiv = document.getElementById('login');
+    const chatDiv = document.getElementById('chat');
+    const usernameInput = document.getElementById('username');
+    const roomSelect = document.getElementById('room-select');
+    const newRoomInput = document.getElementById('new-room');
+    const joinBtn = document.getElementById('join-btn');
+    const loginError = document.getElementById('login-error');
+
+    const roomNameSpan = document.getElementById('room-name');
+    const usersListDiv = document.getElementById('users-list');
+    const messagesDiv = document.getElementById('messages');
+    const messageForm = document.getElementById('message-form');
+    const messageInput = document.getElementById('message-input');
+    const sendBtn = document.getElementById('send-btn');
+    const notificationDiv = document.getElementById('notification');
+
+    let username = '';
+    let room = '';
+    let windowFocused = true;
+
+    // Populate room dropdown when server sends room list
+    socket.on('roomList', (rooms) => {
+      // Clear existing options except placeholder
+      while (roomSelect.options.length > 1) {
+        roomSelect.remove(1);
+      }
+      rooms.forEach(r => {
+        const option = document.createElement('option');
+        option.value = r;
+        option.textContent = r;
+        roomSelect.appendChild(option);
+      });
+    });
+
+    joinBtn.addEventListener('click', () => {
+      username = usernameInput.value.trim();
+
+      const selectedRoom = roomSelect.value;
+      const newRoom = newRoomInput.value.trim();
+
+      if (!username) {
+        loginError.textContent = 'Please enter a username.';
+        return;
+      }
+
+      if (newRoom) {
+        room = newRoom;
+      } else if (selectedRoom) {
+        room = selectedRoom;
+      } else {
+        loginError.textContent = 'Please select or enter a room.';
+        return;
+      }
+
+      loginError.textContent = '';
+
+      socket.emit('joinRoom', { username, room }, (error) => {
+        if (error) {
+          loginError.textContent = error;
+        } else {
+          loginDiv.style.display = 'none';
+          chatDiv.style.display = 'flex';
+          roomNameSpan.textContent = room;
+          sendBtn.disabled = false;
+          messageInput.focus();
+          loginError.textContent = '';
+          messagesDiv.innerHTML = '';
+          usersListDiv.innerHTML = '';
+          notificationDiv.style.display = 'none';
+        }
+      });
+    });
+
+    // Receive messages
+    socket.on('message', ({ username: sender, text, time }) => {
+      const messageDiv = document.createElement('div');
+      messageDiv.classList.add('message');
+
+      const usernameSpan = document.createElement('span');
+      usernameSpan.classList.add('username');
+      usernameSpan.textContent = sender;
+
+      const timeSpan = document.createElement('span');
+      timeSpan.classList.add('time');
+      timeSpan.textContent = ` [${new Date(time).toLocaleTimeString()}]`;
+
+      const textDiv = document.createElement('div');
+      textDiv.classList.add('text');
+      textDiv.innerHTML = text;
+
+      messageDiv.appendChild(usernameSpan);
+      messageDiv.appendChild(timeSpan);
+      messageDiv.appendChild(textDiv);
+
+      messagesDiv.appendChild(messageDiv);
+      messagesDiv.scrollTop = messagesDiv.scrollHeight;
+
+      // Show notification if window not focused and message not from self
+      if (!windowFocused && sender !== username) {
+        notificationDiv.style.display = 'block';
+      }
+    });
+
+    // Update users list
+    socket.on('roomUsers', (users) => {
+      usersListDiv.textContent = 'Users in room: ' + users.join(', ');
+    });
+
+    // Send message
+    messageForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const msg = messageInput.value.trim();
+      if (!msg) return;
+      socket.emit('chatMessage', msg);
+      messageInput.value = '';
+      messageInput.focus();
+    });
+
+    // Enable send button only if input has text
+    messageInput.addEventListener('input', () => {
+      sendBtn.disabled = messageInput.value.trim() === '';
+    });
+
+    // Window focus/blur to manage notifications
+    window.addEventListener('focus', () => {
+      windowFocused = true;
+      notificationDiv.style.display = 'none';
+    });
+    window.addEventListener('blur', () => {
+      windowFocused = false;
+    });
+  </script>
+</body>
+</html>
